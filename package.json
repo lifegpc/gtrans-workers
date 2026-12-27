@@ -1,0 +1,24 @@
+{
+  "name": "gtrans-workers",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Workers implementation of GTransAgent gRPC API (LLM chat) with KV config and Zero Trust protected admin UI",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "pnpm build && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.13.0",
+    "@cloudflare/workers-types": "^4.20250906.0",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.35.0"
+  }
+}

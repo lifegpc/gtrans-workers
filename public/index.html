@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GTransWorkers 控制台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-logo">GT</div>
+          <div>
+            <h1>GTransWorkers</h1>
+            <p class="subtitle">GTransAgent gRPC 兼容层 · LLM Chat · Workers KV</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span id="authBadge" class="badge badge-neutral">鉴权校验中…</span>
+          <button id="saveAllBtn" class="btn btn-primary" disabled>保存配置</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- 1. Connection & Security Key -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>连接信息与安全密钥</h2>
+            <p class="muted">在 Gaminik 私有翻译引擎中填入下方地址与 16 位 Security Key（对应原版 .skey）。</p>
+          </div>
+          <span id="updatedAt" class="muted small"></span>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="grpcUrlInput">gRPC 服务地址</label>
+            <div class="input-group">
+              <input id="grpcUrlInput" type="text" readonly />
+              <button type="button" class="btn btn-secondary" data-copy="#grpcUrlInput">复制</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="securityKeyInput">Security Key（16 位 ASCII，用于 AES-128-CBC 加解密）</label>
+            <div class="input-group">
+              <input id="securityKeyInput" type="text" maxlength="16" spellcheck="false" />
+              <button type="button" class="btn btn-secondary" data-copy="#securityKeyInput">复制</button>
+              <button type="button" id="regenKeyBtn" class="btn btn-secondary">重新生成</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top: 12px;">
+          <div class="field">
+            <label for="agentVersionName">Agent 版本名</label>
+            <input id="agentVersionName" type="text" placeholder="1.0" />
+          </div>
+          <div class="field">
+            <label for="agentVersionNumber">Agent 版本号</label>
+            <input id="agentVersionNumber" type="number" min="1" step="1" placeholder="1" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. LLM Providers -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>LLM 服务商（OpenAI 兼容 Chat 接口）</h2>
+            <p class="muted">支持 OpenAI、DeepSeek、硅基流动、阿里百炼、火山方舟、OpenRouter、Gemini 兼容端及自建模型。</p>
+          </div>
+          <div class="btn-row">
+            <select id="providerPreset" class="preset-select">
+              <option value="">选择预设添加…</option>
+              <option value="openai">OpenAI</option>
+              <option value="deepseek">DeepSeek</option>
+              <option value="siliconflow">SiliconFlow (硅基流动)</option>
+              <option value="gemini">Gemini (OpenAI 兼容)</option>
+              <option value="custom">自定义兼容接口</option>
+            </select>
+            <button type="button" id="addProviderBtn" class="btn btn-primary">添加服务商</button>
+          </div>
+        </div>
+
+        <div id="providersList" class="stack"></div>
+        <div id="providersEmpty" class="empty hidden">尚未配置任何 LLM 服务商，点击右上角添加。</div>
+      </section>
+
+      <!-- 3. Translation Engines -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>翻译引擎映射</h2>
+            <p class="muted">对应 GTransAgent 的 engineMapping，开启的引擎会通过 agentInfo 返回给客户端。</p>
+          </div>
+          <button type="button" id="addEngineBtn" class="btn btn-primary">添加引擎</button>
+        </div>
+
+        <div id="enginesList" class="stack"></div>
+        <div id="enginesEmpty" class="empty hidden">尚未配置任何翻译引擎，先添加服务商后再添加引擎。</div>
+      </section>
+
+      <!-- 4. Live Test -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>在线翻译测试</h2>
+            <p class="muted">使用已保存的配置直接调用 LLM，验证 API Key、模型与 Prompt 是否正常。</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="testEngine">测试引擎</label>
+            <select id="testEngine"></select>
+          </div>
+          <div class="field">
+            <label for="testSourceLang">源语言</label>
+            <input id="testSourceLang" type="text" value="auto" placeholder="auto / en / ja" />
+          </div>
+          <div class="field">
+            <label for="testTargetLang">目标语言</label>
+            <input id="testTargetLang" type="text" value="zh-CN" placeholder="zh-CN / en" />
+          </div>
+        </div>
+
+        <div class="field" style="margin-top: 12px;">
+          <label for="testText">测试文本</label>
+          <textarea id="testText" rows="2">Hello world! This is a quick translation test from GTransWorkers.</textarea>
+        </div>
+
+        <div class="field" style="margin-top: 12px;">
+          <label for="testCustomPrompt">自定义附加 Prompt（可选）</label>
+          <input id="testCustomPrompt" type="text" placeholder="例如：语气简洁自然" />
+        </div>
+
+        <div class="test-footer">
+          <button type="button" id="runTestBtn" class="btn btn-primary">运行测试</button>
+          <span id="testMeta" class="muted small"></span>
+        </div>
+
+        <pre id="testOutput" class="output hidden"></pre>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
