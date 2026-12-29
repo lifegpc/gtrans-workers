@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decryptBytes, decryptText, encryptBytes, encryptText, generateSecurityKey } from '../src/crypto';
 import { decodeFirstGrpcFrame, encodeGrpcFrame, encodeTrailerFrame, GrpcStatus } from '../src/grpc';
 import { parseTranslationJson } from '../src/llm';
+import { loadConfig, saveConfig } from '../src/storage';
 import {
   decodeAgentInfoRequest,
   decodeAgentInfoResponse,
@@ -186,5 +187,134 @@ describe('LLM JSON parser', () => {
       ['Hello']
     );
     expect(out).toEqual(['你好']);
+  });
+});
+
+function createMockD1(options: { startWithoutTable?: boolean } = {}) {
+  let hasTable = !options.startWithoutTable;
+  const rows = new Map<string, { value: string; updated_at: string }>();
+  let createCalls = 0;
+
+  const db = {
+    prepare(sql: string) {
+      let params: unknown[] = [];
+      const stmt = {
+        bind(...args: unknown[]) {
+          params = args;
+          return stmt;
+        },
+        async first<T>() {
+          if (sql.includes('SELECT value FROM app_config')) {
+            if (!hasTable) {
+              throw new Error('D1_ERROR: no such table: app_config');
+            }
+            const key = String(params[0]);
+            const row = rows.get(key);
+            return (row ? { value: row.value } : null) as T | null;
+          }
+          return null;
+        },
+        async run() {
+          if (sql.includes('CREATE TABLE IF NOT EXISTS app_config')) {
+            hasTable = true;
+            createCalls += 1;
+            return { success: true };
+          }
+          if (sql.includes('INSERT INTO app_config')) {
+            if (!hasTable) {
+              throw new Error('D1_ERROR: no such table: app_config');
+            }
+            const [key, value, updatedAt] = params as [string, string, string];
+            rows.set(key, { value, updated_at: updatedAt });
+            return { success: true };
+          }
+          return { success: true };
+        },
+      };
+      return stmt;
+    },
+  };
+
+  return {
+    db: db as unknown as D1Database,
+    rows,
+    getCreateCalls: () => createCalls,
+  };
+}
+
+describe('D1 storage', () => {
+  it('auto-creates table when missing and initializes default config', async () => {
+    const mock = createMockD1({ startWithoutTable: true });
+    const cfg = await loadConfig(mock.db);
+    expect(mock.getCreateCalls()).toBe(1);
+    expect(cfg.securityKey).toMatch(/^[A-Za-z0-9]{16}$/);
+    expect(cfg.providers).toEqual([]);
+    expect(cfg.engines).toEqual([]);
+    expect(mock.rows.size).toBe(1);
+  });
+
+  it('saves and reloads config from D1', async () => {
+    const mock = createMockD1();
+    const initial = await loadConfig(mock.db);
+    const saved = await saveConfig(mock.db, {
+      ...initial,
+      agentVersionName: '2.0',
+      agentVersionNumber: 2,
+      securityKey: '0123456789abcdef',
+      providers: [
+        {
+          id: 'p1',
+          name: 'OpenAI',
+          url: 'https://api.openai.com/v1/chat/completions',
+          apiKey: 'sk-test',
+          responseFormat: 'json_object',
+          enableThinking: null,
+        },
+      ],
+      engines: [
+        {
+          code: 'gpt-4o-mini',
+          name: 'GPT-4o Mini',
+          providerId: 'p1',
+          model: 'gpt-4o-mini',
+          enabled: true,
+        },
+      ],
+    });
+    expect(saved.agentVersionName).toBe('2.0');
+
+    const reloaded = await loadConfig(mock.db);
+    expect(reloaded.securityKey).toBe('0123456789abcdef');
+    expect(reloaded.agentVersionNumber).toBe(2);
+    expect(reloaded.providers[0].apiKey).toBe('sk-test');
+    expect(reloaded.engines[0].code).toBe('gpt-4o-mini');
+  });
+
+  it('auto-creates table on saveConfig if missing', async () => {
+    const mock = createMockD1({ startWithoutTable: true });
+    const saved = await saveConfig(mock.db, {
+      securityKey: 'abcdef0123456789',
+      agentVersionName: '1.0',
+      agentVersionNumber: 1,
+      providers: [],
+      engines: [],
+      updatedAt: new Date().toISOString(),
+    });
+    expect(mock.getCreateCalls()).toBe(1);
+    expect(saved.securityKey).toBe('abcdef0123456789');
+  });
+
+  it('rejects invalid securityKey length on save', async () => {
+    const mock = createMockD1();
+    await expect(
+      saveConfig(mock.db, {
+        securityKey: 'too-short',
+        agentVersionName: '1.0',
+        agentVersionNumber: 1,
+        providers: [],
+        engines: [],
+        updatedAt: new Date().toISOString(),
+      })
+    ).rejects.toThrow(/16/);
   });
 });

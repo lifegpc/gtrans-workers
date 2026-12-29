@@ -422,7 +422,7 @@ $('#saveAllBtn').addEventListener('click', async () => {
     renderProviders();
     renderEngines();
     clearDirty();
-    showToast('配置已保存到 Workers KV');
+    showToast('配置已保存到 D1');
   } catch (err) {
     btn.disabled = false;
     showToast(`保存失败：${err.message}`, 'err');

@@ -42,7 +42,7 @@ export async function handleAgentInfo(request: Request, env: Env): Promise<Respo
   }
 
   const req = decodeAgentInfoRequest(reqBytes);
-  const config = await loadConfig(env.CONFIG_KV);
+  const config = await loadConfig(env.DB);
 
   let keyVerificationResult = false;
   if (req.ciphertext) {
@@ -77,7 +77,7 @@ export async function handleUsabilityCheck(request: Request, env: Env): Promise<
   }
 
   const req = decodeUsabilityCheckRequest(reqBytes);
-  const config = await loadConfig(env.CONFIG_KV);
+  const config = await loadConfig(env.DB);
   const found = findEngineAndProvider(config, req.engineCode);
 
   return grpcStreamResponse(request, async (emit) => {
@@ -133,7 +133,7 @@ export async function handleTranslate(request: Request, env: Env): Promise<Respo
   }
 
   const req = decodeTranslateRequest(reqBytes);
-  const config = await loadConfig(env.CONFIG_KV);
+  const config = await loadConfig(env.DB);
   const found = findEngineAndProvider(config, req.engineCode);
 
   if (!found) {

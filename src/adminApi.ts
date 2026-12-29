@@ -35,7 +35,7 @@ export async function handleAdminApi(
 
   // GET /admin/api/config
   if (pathname === '/admin/api/config' && method === 'GET') {
-    const config = await loadConfig(env.CONFIG_KV);
+    const config = await loadConfig(env.DB);
     return jsonResponse({
       config: maskConfigForClient(config),
       defaults: {
@@ -55,7 +55,7 @@ export async function handleAdminApi(
       return jsonResponse({ error: '无效的 JSON 请求体' }, 400);
     }
 
-    const existing = await loadConfig(env.CONFIG_KV);
+    const existing = await loadConfig(env.DB);
     const securityKey = typeof body.securityKey === 'string' ? body.securityKey.trim() : existing.securityKey;
 
     if (new TextEncoder().encode(securityKey).byteLength !== 16) {
@@ -99,7 +99,7 @@ export async function handleAdminApi(
       }
     }
 
-    const updated = await saveConfig(env.CONFIG_KV, {
+    const updated = await saveConfig(env.DB, {
       securityKey,
       agentVersionName: (body.agentVersionName || existing.agentVersionName || '1.0').trim(),
       agentVersionNumber:
@@ -116,8 +116,8 @@ export async function handleAdminApi(
 
   // POST /admin/api/security-key/regenerate
   if (pathname === '/admin/api/security-key/regenerate' && method === 'POST') {
-    const existing = await loadConfig(env.CONFIG_KV);
-    const updated = await saveConfig(env.CONFIG_KV, {
+    const existing = await loadConfig(env.DB);
+    const updated = await saveConfig(env.DB, {
       ...existing,
       securityKey: generateSecurityKey(),
     });
@@ -139,7 +139,7 @@ export async function handleAdminApi(
       return jsonResponse({ error: '无效的 JSON 请求体' }, 400);
     }
 
-    const config = await loadConfig(env.CONFIG_KV);
+    const config = await loadConfig(env.DB);
     const engine = config.engines.find((e) => e.code === body.engineCode);
     if (!engine) {
       return jsonResponse({ error: `未找到引擎: ${body.engineCode}` }, 404);

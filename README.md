@@ -1,6 +1,6 @@
 # GTransWorkers
 
-基于 **Cloudflare Workers + Vite + Workers KV + Cloudflare Zero Trust** 实现的 [GTransAgent](https://github.com/gami-labs/GTransAgent) 兼容层，无需本地运行 Java 进程即可在云端提供与 GTransAgent 完全一致的 gRPC 翻译服务。
+基于 **Cloudflare Workers + Vite + Cloudflare D1 + Cloudflare Zero Trust** 实现的 [GTransAgent](https://github.com/gami-labs/GTransAgent) 兼容层，无需本地运行 Java 进程即可在云端提供与 GTransAgent 完全一致的 gRPC 翻译服务。
 
 ## 特性
 
@@ -11,12 +11,14 @@
   - `grpc.health.v1.Health/Check`
 - **完整 AES-128-CBC 加解密兼容**：与原版 `.skey`（16 位 ASCII）及 `IV(16) + Ciphertext` Base64 格式完全一致。
 - **LLM Chat 翻译引擎**：支持所有 OpenAI 兼容 `/v1/chat/completions` 接口（OpenAI、DeepSeek、硅基流动、Gemini 兼容端、阿里百炼、火山方舟、OpenRouter、自建模型等），支持术语表、上下文 (`previousTranslationInputs`)、自定义 Prompt、`response_format` 与 `enableThinking` 开关。
-- **在线配置前端 + Workers KV 持久化**：可视化管理 Security Key、服务商、引擎映射、Prompt 模板，并提供在线翻译测试工具。
+- **在线配置前端 + Cloudflare D1 持久化**：可视化管理 Security Key、服务商、引擎映射、Prompt 模板，并提供在线翻译测试工具。相比 Workers KV，D1 主键点查在读取成本与免费额度上更具优势。
 - **Cloudflare Zero Trust 鉴权**：管理前端与 `/admin/api/*` 均在 Worker 端强制校验 Cloudflare Access JWT（RS256 签名 + `iss` + `aud` + `exp`）。
 
 ## 项目结构
 
 ```text
+├── migrations/
+│   └── 0001_init.sql       # D1 初始化建表迁移脚本
 ├── public/                 # 在线配置前端（经 ASSETS 绑定，受 Zero Trust 保护）
 │   ├── index.html
 │   ├── styles.css
@@ -31,12 +33,12 @@
 │   ├── crypto.ts           # Web Crypto AES-128-CBC 加解密
 │   ├── llm.ts              # OpenAI 兼容 Chat 翻译与 JSON 容错解析
 │   ├── langCodes.ts        # 语言代码映射（同步自 LangCodes.kt）
-│   ├── storage.ts          # Workers KV 读写与 API Key 脱敏合并
+│   ├── storage.ts          # Cloudflare D1 读写与 API Key 脱敏合并
 │   └── types.ts
 ├── test/
-│   └── core.test.ts        # 单元测试（crypto / proto / grpc / json parser）
+│   └── core.test.ts        # 单元测试（crypto / proto / grpc / json parser / storage）
 ├── vite.config.ts          # Vite + @cloudflare/vite-plugin
-└── wrangler.jsonc          # Workers / KV / Assets / Zero Trust 配置
+└── wrangler.jsonc          # Workers / D1 / Assets / Zero Trust 配置
 ```
 
 ## 快速开始（本地开发）
@@ -65,13 +67,22 @@ pnpm deploy      # 构建并部署到 Cloudflare Workers
 
 ## 部署到 Cloudflare
 
-### 1. 创建 Workers KV 命名空间
+### 1. 创建 Cloudflare D1 数据库并执行迁移
 
 ```bash
-pnpm exec wrangler kv namespace create CONFIG_KV
+pnpm exec wrangler d1 create gtrans-db
 ```
 
-将返回的 `id` 填入 [wrangler.jsonc](./wrangler.jsonc) 的 `kv_namespaces[0].id`。
+将返回的 `database_id` 填入 [wrangler.jsonc](./wrangler.jsonc) 的 `d1_databases[0].database_id`，然后应用表结构迁移：
+
+```bash
+# 本地 D1
+pnpm exec wrangler d1 migrations apply gtrans-db --local
+# 远程 D1
+pnpm exec wrangler d1 migrations apply gtrans-db --remote
+```
+
+> 即使首次部署忘记执行迁移，`src/storage.ts` 也会在捕获到 `no such table` 时自动创建 `app_config` 表。
 
 ### 2. 配置 Cloudflare Zero Trust (Access)
 

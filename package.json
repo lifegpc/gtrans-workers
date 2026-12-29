@@ -2,7 +2,7 @@
   "name": "gtrans-workers",
   "version": "1.0.0",
   "private": true,
-  "description": "Cloudflare Workers implementation of GTransAgent gRPC API (LLM chat) with KV config and Zero Trust protected admin UI",
+  "description": "Cloudflare Workers implementation of GTransAgent gRPC API (LLM chat) with D1 config and Zero Trust protected admin UI",
   "type": "module",
   "scripts": {
     "dev": "vite dev",

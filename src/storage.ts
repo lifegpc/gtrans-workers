@@ -1,8 +1,31 @@
 import { generateSecurityKey } from './crypto';
 import type { AppConfig, ProviderConfig } from './types';
 
-export const CONFIG_KV_KEY = 'gtrans:config';
+export const CONFIG_KEY = 'gtrans:config';
 export const API_KEY_MASK = '********';
+
+const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS app_config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`;
+
+function isMissingTableError(err: unknown): boolean {
+  return err instanceof Error && /no such table/i.test(err.message);
+}
+
+async function ensureSchema(db: D1Database): Promise<void> {
+  await db.prepare(CREATE_TABLE_SQL).run();
+}
+
+async function writeConfigRow(db: D1Database, config: AppConfig): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+    )
+    .bind(CONFIG_KEY, JSON.stringify(config), config.updatedAt)
+    .run();
+}
 
 export const DEFAULT_SYSTEM_PROMPTS = `You are a professional translation processor. Strictly follow:
 1. Maintain strict ID-text correspondence
@@ -45,14 +68,35 @@ export function createDefaultConfig(): AppConfig {
   };
 }
 
-export async function loadConfig(kv: KVNamespace): Promise<AppConfig> {
-  const raw = await kv.get(CONFIG_KV_KEY, 'json');
-  if (!raw || typeof raw !== 'object') {
+export async function loadConfig(db: D1Database): Promise<AppConfig> {
+  let row: { value: string } | null;
+  try {
+    row = await db
+      .prepare('SELECT value FROM app_config WHERE key = ?')
+      .bind(CONFIG_KEY)
+      .first<{ value: string }>();
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    await ensureSchema(db);
+    row = null;
+  }
+
+  if (!row || typeof row.value !== 'string') {
     const initial = createDefaultConfig();
-    await kv.put(CONFIG_KV_KEY, JSON.stringify(initial));
+    await writeConfigRow(db, initial);
     return initial;
   }
-  const parsed = raw as Partial<AppConfig>;
+
+  let parsed: Partial<AppConfig>;
+  try {
+    const raw = JSON.parse(row.value);
+    parsed = raw && typeof raw === 'object' ? (raw as Partial<AppConfig>) : {};
+  } catch {
+    const initial = createDefaultConfig();
+    await writeConfigRow(db, initial);
+    return initial;
+  }
+
   return {
     securityKey:
       typeof parsed.securityKey === 'string' && new TextEncoder().encode(parsed.securityKey).byteLength === 16
@@ -66,7 +110,7 @@ export async function loadConfig(kv: KVNamespace): Promise<AppConfig> {
   };
 }
 
-export async function saveConfig(kv: KVNamespace, config: AppConfig): Promise<AppConfig> {
+export async function saveConfig(db: D1Database, config: AppConfig): Promise<AppConfig> {
   const keyBytes = new TextEncoder().encode(config.securityKey);
   if (keyBytes.byteLength !== 16) {
     throw new Error('securityKey 必须正好为 16 字节（16 位 ASCII 字符）以兼容 AES-128-CBC');
@@ -75,7 +119,13 @@ export async function saveConfig(kv: KVNamespace, config: AppConfig): Promise<Ap
     ...config,
     updatedAt: new Date().toISOString(),
   };
-  await kv.put(CONFIG_KV_KEY, JSON.stringify(next));
+  try {
+    await writeConfigRow(db, next);
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    await ensureSchema(db);
+    await writeConfigRow(db, next);
+  }
   return next;
 }
 
